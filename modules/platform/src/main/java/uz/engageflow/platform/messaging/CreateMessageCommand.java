@@ -11,10 +11,11 @@ import java.util.UUID;
  *
  * @param recipient optional explicit address; when null the customer's phone (SMS) is used
  * @param expiresAt optional; a message still undispatched at this time becomes EXPIRED
+ * @param notBefore optional earliest send time (scheduled campaigns); null = as soon as possible
  */
 public record CreateMessageCommand(UUID tenantId, UUID customerId, Channel channel, MessagePurpose purpose,
                                    String body, String idempotencyKey, String recipient, UUID campaignId,
-                                   UUID eventId, Instant expiresAt) {
+                                   UUID eventId, Instant expiresAt, Instant notBefore) {
 
     public CreateMessageCommand {
         Objects.requireNonNull(tenantId, "tenantId");
@@ -22,5 +23,12 @@ public record CreateMessageCommand(UUID tenantId, UUID customerId, Channel chann
         Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(purpose, "purpose");
         Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+    }
+
+    public CreateMessageCommand(UUID tenantId, UUID customerId, Channel channel, MessagePurpose purpose, String body,
+                                String idempotencyKey, String recipient, UUID campaignId, UUID eventId,
+                                Instant expiresAt) {
+        this(tenantId, customerId, channel, purpose, body, idempotencyKey, recipient, campaignId, eventId, expiresAt,
+                null);
     }
 }

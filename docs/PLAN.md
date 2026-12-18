@@ -37,8 +37,16 @@ exit-gate tests green in CI.
 - `GET /v1/messages/{id}` (scope `messages:read`) with status history; recipient never returned.
 - Exit gate: `MessagingFlowIT` (worker) and `EventsIT` (api) cover duplicate event/send, webhook
   replay, provider timeout, retry exhaustion, consent revoked at dispatch and worker crash.
+- Campaign integration (step 4 contract): `campaign.launched` -> `CampaignDispatcher` creates messages in
+  outbox batches (`campaign.dispatch_batch`, progress in `campaign_dispatches`, V301), rendered from the
+  pinned template version, consent re-checked, scheduled campaigns wait for `dispatch_at`;
+  `campaign.cancelled` cancels unsent messages. `MessageEffectsHandler` bills each accepted message once
+  (`sms.segment` / `telegram.message`), publishes `message.accepted|delivered|failed` webhooks and moves the
+  campaign scheduled -> running -> completed (completed = no message left in the send pipeline).
+  `GET /v1/campaigns/{id}/messages` and `/v1/campaigns/{id}/stats`.
 - Follow-ups: real SMS adapter once the provider is chosen, per-tenant/provider rate limits,
-  reconciliation job for `DELIVERY_UNKNOWN`, Telegram 403 -> suppression, message usage events.
+  reconciliation job for `DELIVERY_UNKNOWN`, Telegram 403 -> suppression, Telegram chat id storage
+  (customer_identifiers has no writer yet, so Telegram campaign messages are rejected as recipient_missing).
 
 ## Step 4 — Campaigns, billing, dashboard (roadmap phase 3)
 - Templates with versions, locales and safe interpolation.

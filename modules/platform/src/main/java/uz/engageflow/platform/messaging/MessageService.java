@@ -81,7 +81,8 @@ public class MessageService {
         }
         store.transition(tenant, id, MessageStatus.VALIDATED, MessageStatus.POLICY_APPROVED, null);
         store.transition(tenant, id, MessageStatus.POLICY_APPROVED, MessageStatus.QUEUED, null,
-                Map.of("next_attempt_at", store.now()));
+                Map.of("next_attempt_at", cmd.notBefore() != null && cmd.notBefore().isAfter(store.now())
+                        ? cmd.notBefore() : store.now()));
         return store.find(tenant, id).orElseThrow();
     }
 
@@ -101,6 +102,28 @@ public class MessageService {
         UUID id = PublicIds.parse("msg", publicId);
         Message m = store.find(principal.tenant(), id).orElseThrow(() -> ApplicationException.notFound("Message"));
         return new MessageDetails(m, store.history(principal.tenant(), id), store.attempts(principal.tenant(), id));
+    }
+
+    /** Counts for a campaign; accepted-by-provider is never counted as delivered (SRS section 4). */
+    @Transactional(readOnly = true)
+    public MessageStats campaignStats(UUID tenantId, UUID campaignId) {
+        return jdbc.sql("""
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE status IN ('CREATED','VALIDATED','POLICY_APPROVED','QUEUED','PROCESSING',
+                                                         'RETRY_SCHEDULED')) AS queued,
+                       count(*) FILTER (WHERE status = 'ACCEPTED_BY_PROVIDER') AS accepted,
+                       count(*) FILTER (WHERE status = 'DELIVERED') AS delivered,
+                       count(*) FILTER (WHERE status IN ('FAILED_PERMANENT','REJECTED_POLICY','EXPIRED','CANCELLED')) AS failed,
+                       count(*) FILTER (WHERE status = 'DELIVERY_UNKNOWN') AS unknown
+                FROM messages WHERE tenant_id = :tenant AND campaign_id = :campaign
+                """)
+                .param("tenant", tenantId).param("campaign", campaignId)
+                .query((rs, n) -> new MessageStats(rs.getLong("total"), rs.getLong("queued"), rs.getLong("accepted"),
+                        rs.getLong("delivered"), rs.getLong("failed"), rs.getLong("unknown")))
+                .single();
+    }
+
+    public record MessageStats(long total, long queued, long accepted, long delivered, long failed, long unknown) {
     }
 
     /** Keyset-paginated list, newest first; every filter is optional. */

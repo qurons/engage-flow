@@ -27,7 +27,9 @@ import uz.engageflow.kernel.PublicIds;
 import uz.engageflow.platform.channel.sms.SandboxSmsProvider;
 
 /** POST /v1/events, GET /v1/messages/{id} and the provider receipt webhook over real HTTP. */
-@TestPropertySource(properties = "engageflow.channels.sandbox-sms.webhook-secret=it-hook-secret")
+@TestPropertySource(properties = {
+        "engageflow.channels.sandbox-sms.webhook-secret=it-hook-secret",
+        "engageflow.messaging.default-provider.sms=sandbox_sms"})
 class EventsIT extends ApiTestBase {
 
     @Autowired
