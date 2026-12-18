@@ -8,7 +8,7 @@ the implementation plan is [`docs/PLAN.md`](docs/PLAN.md).
 
 - Java 21, Spring Boot 4.2, Maven multi-module (modular monolith + worker, ADR-001)
 - PostgreSQL 16 with Flyway migrations (ADR-002); Redis for cache/rate limits
-- React + TypeScript dashboard (later phase)
+- React + TypeScript dashboard in [`dashboard/`](dashboard/README.md) (Vite, mock API until the backend endpoints land)
 
 ## Layout
 
@@ -18,6 +18,7 @@ apps/worker           background workers (outbox publisher, dispatch, receipts)
 modules/shared-kernel framework-free primitives: ids, error codes, tenant id
 infra/migrations      Flyway SQL (classpath:db/migration)
 infra/docker          compose stack and app Dockerfile
+dashboard/            React + TypeScript web dashboard
 docs/                 specs (01-18) and implementation plan
 ```
 
