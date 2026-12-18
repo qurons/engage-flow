@@ -23,3 +23,12 @@ management:
     health:
       probes:
         enabled: true
+
+engageflow:
+  webhooks:
+    encryption-key: ${ENGAGEFLOW_WEBHOOK_ENCRYPTION_KEY:}
+    allow-private-targets: ${ENGAGEFLOW_WEBHOOK_ALLOW_PRIVATE:false}
+    dispatcher:
+      enabled: ${ENGAGEFLOW_WEBHOOK_DISPATCHER_ENABLED:true}
+      batch-size: 50
+      interval-ms: 1000
