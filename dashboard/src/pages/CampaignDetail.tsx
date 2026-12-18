@@ -8,6 +8,7 @@ import {
   Badge, Card, CampaignStatusBadge, Empty, ErrorBanner, Loading, MessageStatusBadge, Modal, PageHeader, Stat,
 } from "../components/ui";
 import { useI18n } from "../i18n";
+import { statsFromMessages } from "../lib/domain";
 import { formatDateTime, formatMoney, formatNumber, newIdempotencyKey, percent } from "../lib/format";
 
 export function CampaignDetailPage() {
@@ -35,19 +36,54 @@ export function CampaignDetailPage() {
   return (
     <>
       <div className="crumbs"><Link to="/campaigns">{t("campaigns.title")}</Link> /</div>
-      <PageHeader title={c.name} actions={<CampaignStatusBadge status={c.status} />} />
+      <PageHeader title={c.name} actions={<><CampaignStatusBadge status={c.status} />{(c.status === "draft" || c.status === "scheduled") && <CancelButton id={c.id} />}</>} />
       <Card>
         <dl className="dl dl-inline">
           <dt>{t("common.channel")}</dt><dd><Badge>{t(`channel.${c.channel}`)}</Badge></dd>
           <dt>{t("campaigns.wizard.type")}</dt><dd>{t(`purpose.${c.purpose}`)}</dd>
           <dt>{t("campaigns.segment")}</dt><dd>{seg?.name ?? "…"}</dd>
-          <dt>{t("campaigns.wizard.template")}</dt><dd>{tpl ? `${tpl.name} (${c.locale})` : "…"}</dd>
+          <dt>{t("campaigns.wizard.template")}</dt>
+          <dd>{tpl ? <>{tpl.name} {Object.keys(tpl.current?.contents ?? {}).map((l) => <span key={l} className="tag">{l}</span>)}</> : "…"}</dd>
           <dt>{t("campaigns.scheduledAt")}</dt><dd>{c.scheduled_at ? formatDateTime(c.scheduled_at, lang) : t("campaigns.sendNow")}</dd>
           {c.launched_at && <><dt>{t("campaigns.launchedAt")}</dt><dd>{formatDateTime(c.launched_at, lang)}</dd></>}
           {c.execution_id && <><dt>ID</dt><dd className="mono small">{c.execution_id}</dd></>}
         </dl>
       </Card>
       {c.status === "draft" ? <PreviewAndLaunch campaign={c} /> : <Results campaign={c} />}
+    </>
+  );
+}
+
+function CancelButton({ id }: { id: string }) {
+  const api = useApi();
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const cancel = useMutation({
+    mutationFn: () => api.cancelCampaign(id),
+    onSuccess: () => {
+      setOpen(false);
+      qc.invalidateQueries({ queryKey: ["campaign", id] });
+      qc.invalidateQueries({ queryKey: ["campaigns"] });
+    },
+  });
+  return (
+    <>
+      <button className="btn btn-small btn-danger-outline" onClick={() => setOpen(true)}>{t("campaigns.cancel")}</button>
+      <Modal
+        open={open}
+        title={t("campaigns.cancel")}
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setOpen(false)}>{t("common.close")}</button>
+            <button className="btn btn-danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t("campaigns.cancel")}</button>
+          </>
+        }
+      >
+        <ErrorBanner error={cancel.error} />
+        <p>{t("campaigns.cancelConfirm")}</p>
+      </Modal>
     </>
   );
 }
@@ -87,6 +123,19 @@ function PreviewAndLaunch({ campaign }: { campaign: Campaign }) {
             <Stat label={t("campaigns.estimatedMessages")} value={formatNumber(p.estimated_messages, lang)} />
             <Stat label={t("campaigns.estimatedCost")} value={formatMoney(p.estimated_cost, lang)} />
           </div>
+          {p.estimate && (
+            <p className="muted small">
+              {t("campaigns.providerCost")}: {formatMoney({ amount_minor: p.estimate.provider_cost_minor, currency: p.estimate.currency }, lang)}
+              {" · "}
+              {t("campaigns.platformFee")}: {formatMoney({ amount_minor: p.estimate.platform_fee_minor, currency: p.estimate.currency }, lang)}
+            </p>
+          )}
+          {p.quota && !p.quota.allowed && (
+            <div className="alert alert-error" role="alert">
+              {t("campaigns.quotaBlocked", { used: formatNumber(p.quota.messages_used, lang), limit: p.quota.messages_limit != null ? formatNumber(p.quota.messages_limit, lang) : "∞" })}
+              {p.quota.reason && <> (<code>{p.quota.reason}</code>)</>}
+            </div>
+          )}
           <ul className="exclusions">
             <li>{t("campaigns.excludedNoConsent")}: <strong>{formatNumber(p.excluded_no_consent, lang)}</strong></li>
             <li>{t("campaigns.excludedSuppressed")}: <strong>{formatNumber(p.excluded_suppressed, lang)}</strong></li>
@@ -96,7 +145,9 @@ function PreviewAndLaunch({ campaign }: { campaign: Campaign }) {
           <div className="samples">
             {p.sample.map((s) => (
               <figure key={s.customer_id} className="sample">
-                <figcaption className="mono small">{s.recipient_masked}</figcaption>
+                <figcaption className="mono small">
+                  {s.recipient_masked} · {s.locale}{s.sms_segments != null ? ` · ${s.sms_segments} SMS` : ""}
+                </figcaption>
                 <blockquote>{s.rendered}</blockquote>
                 {s.missing_variables.length > 0 && (
                   <div className="field-error small">{t("campaigns.missingVars", { vars: s.missing_variables.join(", ") })}</div>
@@ -106,7 +157,7 @@ function PreviewAndLaunch({ campaign }: { campaign: Campaign }) {
           </div>
           <p className="hint">{t("campaigns.consentRecheck")}</p>
           <div className="form-actions">
-            <button className="btn btn-primary" disabled={p.recipient_count === 0} onClick={() => setConfirming(true)}>
+            <button className="btn btn-primary" disabled={p.recipient_count === 0 || p.quota?.allowed === false} onClick={() => setConfirming(true)}>
               {t("campaigns.launch")}
             </button>
           </div>
@@ -137,17 +188,23 @@ function Results({ campaign }: { campaign: Campaign }) {
   const api = useApi();
   const { t, lang } = useI18n();
   const [openId, setOpenId] = useState<string | null>(null);
+  const live = campaign.status === "running" || campaign.status === "scheduled";
   const messages = useQuery({
-    queryKey: ["campaign", campaign.id, "messages", campaign.stats],
+    queryKey: ["campaign", campaign.id, "messages"],
     queryFn: () => api.listCampaignMessages(campaign.id, { limit: 100 }),
+    refetchInterval: live ? 2000 : false,
   });
-  const s = campaign.stats;
+  // The API's campaign resource has no counters; derive them from the messages when it does not send any.
+  const fetched = messages.data?.items ?? [];
+  const s = campaign.stats ?? statsFromMessages(fetched);
+  const partial = !campaign.stats && !!messages.data?.next_cursor;
   return (
     <>
       <Card title={t("campaigns.stats")}>
         <div className="progress" role="img" aria-label={STAT_KEYS.map((k) => `${t(`stats.${k}`)} ${s[k]}`).join(", ")}>
           {STAT_KEYS.map((k) => s[k] > 0 && <div key={k} className={`seg seg-${k}`} style={{ flexGrow: s[k] }} title={`${t(`stats.${k}`)}: ${s[k]}`} />)}
         </div>
+        {partial && <p className="hint">{t("campaigns.statsFromMessages", { count: fetched.length })}</p>}
         <div className="stats">
           {STAT_KEYS.map((k) => (
             <Stat key={k} label={t(`stats.${k}`)} value={`${formatNumber(s[k], lang)} · ${percent(s[k], s.total)}`}
@@ -199,11 +256,11 @@ function MessageModal({ id, onClose }: { id: string | null; onClose: () => void 
             {!m.error_code && m.error_message && <><dt>{t("message.error")}</dt><dd>{m.error_message}</dd></>}
           </dl>
           <h3>{t("message.attempts")}</h3>
-          {m.attempts.length === 0 ? <Empty /> : (
+          {(m.attempts ?? []).length === 0 ? <Empty /> : (
             <table className="table">
               <thead><tr><th>#</th><th>{t("message.provider")}</th><th>{t("message.providerId")}</th><th>{t("common.status")}</th><th>{t("message.error")}</th><th></th></tr></thead>
               <tbody>
-                {m.attempts.map((a) => (
+                {(m.attempts ?? []).map((a) => (
                   <tr key={a.attempt}>
                     <td>{a.attempt}</td>
                     <td>{a.provider}</td>

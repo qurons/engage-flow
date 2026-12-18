@@ -166,6 +166,7 @@ function WebhooksCard() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
+  const [description, setDescription] = useState("");
   const [events, setEvents] = useState<string[]>(["message.delivered", "message.failed"]);
   const [created, setCreated] = useState<WebhookEndpointCreated | null>(null);
   const list = useQuery({ queryKey: ["webhooks"], queryFn: () => api.listWebhookEndpoints() });
@@ -180,6 +181,7 @@ function WebhooksCard() {
     setOpen(false);
     setCreated(null);
     setUrl("");
+    setDescription("");
     create.reset();
   };
   return (
@@ -191,7 +193,7 @@ function WebhooksCard() {
           <tbody>
             {list.data?.map((w) => (
               <tr key={w.id}>
-                <td className="mono small">{w.url}</td>
+                <td><span className="mono small">{w.url}</span>{w.description && <div className="small muted">{w.description}</div>}</td>
                 <td>{w.events.map((e) => <code key={e} className="tag">{e}</code>)}</td>
                 <td><Badge tone={w.status === "active" ? "success" : "neutral"}>{w.status}</Badge></td>
                 <td>{formatDateTime(w.created_at, lang)}</td>
@@ -212,10 +214,13 @@ function WebhooksCard() {
         )}
       >
         {created ? <SecretReveal label={t("dev.signingSecret")} value={created.signing_secret} /> : (
-          <form id="webhook-form" onSubmit={(e) => { e.preventDefault(); create.mutate({ url: url.trim(), events }); }}>
+          <form id="webhook-form" onSubmit={(e) => { e.preventDefault(); create.mutate({ url: url.trim(), description: description.trim() || undefined, events }); }}>
             <ErrorBanner error={create.error} />
             <Field label={t("dev.url")} error={fieldError(create.error, "url")}>
               {(id) => <input id={id} type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.uz/hooks/engageflow" />}
+            </Field>
+            <Field label={t("dev.description")} optional>
+              {(id) => <input id={id} value={description} onChange={(e) => setDescription(e.target.value)} />}
             </Field>
             <fieldset className="checks">
               <legend>{t("dev.webhookEvents")}</legend>

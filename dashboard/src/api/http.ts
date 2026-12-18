@@ -1,6 +1,6 @@
 import type { ApiClient } from "./client";
 import { ApiError } from "./errors";
-import type { Envelope, ErrorEnvelope, Page, PageParams } from "./types";
+import type { Envelope, ErrorEnvelope, Page } from "./types";
 
 export interface HttpClientOptions {
   baseUrl?: string;
@@ -90,7 +90,7 @@ export class HttpApiClient implements ApiClient {
     return (await this.request<T>("GET", path, { query })).data;
   }
 
-  private async page<T>(path: string, query?: PageParams & Query): Promise<Page<T>> {
+  private async page<T>(path: string, query?: Query): Promise<Page<T>> {
     const env = await this.request<T[]>("GET", path, { query });
     return { items: env.data, next_cursor: env.meta.next_cursor ?? null };
   }
@@ -115,6 +115,10 @@ export class HttpApiClient implements ApiClient {
 
   listTemplates: ApiClient["listTemplates"] = (p) => this.page("/templates", p);
   createTemplate: ApiClient["createTemplate"] = (input) => this.send("POST", "/templates", input);
+  addTemplateVersion: ApiClient["addTemplateVersion"] = (id, input) =>
+    this.send("POST", `/templates/${encodeURIComponent(id)}/versions`, input);
+  archiveTemplate: ApiClient["archiveTemplate"] = (id) =>
+    this.send("POST", `/templates/${encodeURIComponent(id)}/archive`);
 
   listSegments: ApiClient["listSegments"] = (p) => this.page("/segments", p);
   createSegment: ApiClient["createSegment"] = (input) => this.send("POST", "/segments", input);
@@ -126,8 +130,10 @@ export class HttpApiClient implements ApiClient {
     this.send("POST", `/campaigns/${encodeURIComponent(id)}/preview`);
   launchCampaign: ApiClient["launchCampaign"] = (id, key) =>
     this.send("POST", `/campaigns/${encodeURIComponent(id)}/launch`, undefined, key);
+  cancelCampaign: ApiClient["cancelCampaign"] = (id) =>
+    this.send("POST", `/campaigns/${encodeURIComponent(id)}/cancel`);
   listCampaignMessages: ApiClient["listCampaignMessages"] = (id, p) =>
-    this.page(`/campaigns/${encodeURIComponent(id)}/messages`, p);
+    this.page("/messages", { ...p, campaign_id: id });
   getMessage: ApiClient["getMessage"] = (id) => this.get(`/messages/${encodeURIComponent(id)}`);
 
   getUsage: ApiClient["getUsage"] = () => this.get("/usage");

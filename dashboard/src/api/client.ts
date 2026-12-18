@@ -1,8 +1,8 @@
 import type {
-  ApiKey, ApiKeyCreated, ApiKeyInput, Campaign, CampaignInput, CampaignLaunch, CampaignPreview,
+  ApiKey, ApiKeyCreated, ApiKeyInput, Campaign, CampaignInput, CampaignPreview,
   ConsentInput, ConsentRecord, Customer, CustomerInput, EventAccepted, EventInput,
   EventRecord, Message, Organization, Page, PageParams, ProviderAccount, Segment, SegmentInput, Template,
-  TemplateInput, Usage, WebhookEndpoint, WebhookEndpointCreated, WebhookEndpointInput,
+  TemplateInput, TemplateVersionInput, Usage, WebhookEndpoint, WebhookEndpointCreated, WebhookEndpointInput,
 } from "./types";
 
 /**
@@ -25,6 +25,9 @@ export interface ApiClient {
 
   listTemplates(params?: PageParams): Promise<Page<Template>>;
   createTemplate(input: TemplateInput): Promise<Template>;
+  /** Edits are new immutable versions; launched campaigns keep the version they pinned. */
+  addTemplateVersion(id: string, input: TemplateVersionInput): Promise<Template>;
+  archiveTemplate(id: string): Promise<Template>;
 
   listSegments(params?: PageParams): Promise<Page<Segment>>;
   createSegment(input: SegmentInput): Promise<Segment>;
@@ -33,7 +36,10 @@ export interface ApiClient {
   getCampaign(id: string): Promise<Campaign>;
   createCampaign(input: CampaignInput): Promise<Campaign>;
   previewCampaign(id: string): Promise<CampaignPreview>;
-  launchCampaign(id: string, idempotencyKey: string): Promise<CampaignLaunch>;
+  /** 202: audience snapshot taken and dispatch queued; returns the campaign with its execution. */
+  launchCampaign(id: string, idempotencyKey: string): Promise<Campaign>;
+  /** Allowed for draft and scheduled campaigns. */
+  cancelCampaign(id: string): Promise<Campaign>;
   listCampaignMessages(id: string, params?: PageParams): Promise<Page<Message>>;
   getMessage(id: string): Promise<Message>;
 

@@ -88,36 +88,48 @@ export function seedDb(nowMs: number): MockDb {
   }
   events.sort((a, b) => b.received_at.localeCompare(a.received_at));
 
-  const tpl = (name: string, channel: Template["channel"], locale: string, content: string, ago: number): Template => ({
-    id: id("tpl", ago), name, channel, locale, status: "active", version: 1, content,
-    variables: templateVariables(content), created_at: iso(ago),
-  });
+  const tpl = (name: string, channel: Template["channel"], contents: Record<string, string>, ago: number): Template => {
+    const defaultLocale = Object.keys(contents)[0]!;
+    const variables = [...new Set(Object.values(contents).flatMap(templateVariables))];
+    return {
+      id: id("tpl", ago), name, channel, purpose: "marketing", status: "active", latest_version: 1, version: 1,
+      locale: defaultLocale, content: contents[defaultLocale]!, variables,
+      current: { id: id("tplv", ago), version: 1, default_locale: defaultLocale, contents, variables, created_at: iso(ago) },
+      created_at: iso(ago), updated_at: iso(ago),
+    };
+  };
   const templates: Template[] = [
-    tpl("Yangi yil chegirmasi", "sms", "uz", "{{first_name}}, Yangi yil munosabati bilan barcha buyurtmalarga 20% chegirma! Kod: NY2027", 10 * day),
-    tpl("Новогодняя скидка", "sms", "ru", "{{first_name}}, скидка 20% на все заказы к Новому году! Код: NY2027", 10 * day),
-    tpl("Savatcha eslatmasi", "telegram", "uz", "Salom {{first_name}}! Savatchangizda mahsulotlar qoldi. Buyurtmani yakunlaysizmi?", 20 * day),
+    tpl("Yangi yil chegirmasi", "sms", {
+      uz: "{{ attributes.first_name | default: \"Hurmatli mijoz\" }}, Yangi yil munosabati bilan barcha buyurtmalarga 20% chegirma! Kod: NY2027",
+      ru: "{{ attributes.first_name | default: \"Уважаемый клиент\" }}, скидка 20% на все заказы к Новому году! Код: NY2027",
+    }, 10 * day),
+    tpl("Savatcha eslatmasi", "telegram", {
+      uz: "Salom {{ attributes.first_name }}! Savatchangizda mahsulotlar qoldi. Buyurtmani yakunlaysizmi?",
+      ru: "Здравствуйте, {{ attributes.first_name }}! В вашей корзине остались товары. Оформим заказ?",
+    }, 20 * day),
   ];
 
+  const seg = (name: string, definition: Segment["definition"], ago: number): Segment => ({
+    id: id("seg", ago), name, definition, version: 1, status: "active", customer_count: null,
+    created_at: iso(ago), updated_at: iso(ago),
+  });
   const segments: Segment[] = [
-    { id: id("seg", 15 * day), name: "Toshkent mijozlari", created_at: iso(15 * day),
-      definition: { match: "all", conditions: [{ field: "attributes.city", op: "eq", value: "Toshkent" }] } },
-    { id: id("seg", 12 * day), name: "VIP (o'zbek tili)", created_at: iso(12 * day),
-      definition: { match: "all", conditions: [{ field: "tags", op: "contains", value: "vip" }, { field: "locale", op: "eq", value: "uz" }] } },
-    { id: id("seg", 11 * day), name: "Barcha mijozlar", created_at: iso(11 * day),
-      definition: { match: "all", conditions: [] } },
+    seg("Toshkent mijozlari", { match: "all", conditions: [{ field: "attributes.city", op: "eq", value: "Toshkent" }] }, 15 * day),
+    seg("VIP (o'zbek tili)", { match: "all", conditions: [{ field: "tag", op: "has", value: "vip" }, { field: "locale", op: "eq", value: "uz" }] }, 12 * day),
+    seg("Barcha mijozlar", { match: "all", conditions: [] }, 11 * day),
   ];
 
   const campaigns: Campaign[] = [
     {
       id: id("cmp", 2 * day), name: "Yangi yil aksiyasi — qoralama", channel: "sms", purpose: "marketing",
-      segment_id: segments[0]!.id, template_id: templates[0]!.id, locale: "uz", status: "draft",
-      scheduled_at: null, launched_at: null, execution_id: null, recipient_count: null,
-      stats: { total: 0, queued: 0, accepted: 0, delivered: 0, failed: 0, unknown: 0 }, created_at: iso(2 * day),
+      segment_id: segments[0]!.id, template_id: templates[0]!.id, status: "draft",
+      scheduled_at: null, launched_at: null, execution_id: null, recipient_count: null, execution: null,
+      created_at: iso(2 * day), updated_at: iso(2 * day),
     },
   ];
 
   const providerAccounts: ProviderAccount[] = [
-    { id: id("pra", 30 * day), channel: "sms", provider: "sandbox_sms", display_name: "SMS (sandbox)", status: "active", created_at: iso(30 * day) },
+    { id: id("pra", 30 * day), channel: "sms", provider: "sandbox_sms", display_name: "SMS (sandbox)", status: "active", platform_default: true, created_at: iso(30 * day) },
     { id: id("pra", 25 * day), channel: "telegram", provider: "telegram_bot", display_name: "@demo_savdo_bot", status: "active", created_at: iso(25 * day) },
   ];
 
@@ -129,8 +141,8 @@ export function seedDb(nowMs: number): MockDb {
   ];
 
   const webhooks: WebhookEndpoint[] = [
-    { id: id("whe", 20 * day), url: "https://example.uz/hooks/engageflow", events: ["message.delivered", "message.failed"],
-      status: "active", created_at: iso(20 * day) },
+    { id: id("whe", 20 * day), url: "https://example.uz/hooks/engageflow", description: "CRM integratsiyasi",
+      events: ["message.delivered", "message.failed"], status: "active", created_at: iso(20 * day), updated_at: iso(20 * day) },
   ];
 
   return { customers, consents, events, templates, segments, campaigns, providerAccounts, apiKeys, webhooks };

@@ -16,9 +16,10 @@ export function OverviewPage() {
   const templates = useQuery({ queryKey: ["templates", "first"], queryFn: () => api.listTemplates({ limit: 1 }) });
 
   const line = (type: string) => usage.data?.lines.find((l) => l.usage_type === type)?.quantity ?? 0;
-  const launched = campaigns.data?.items.filter((c) => c.stats.total > 0) ?? [];
-  const sent = launched.reduce((n, c) => n + c.stats.total, 0);
-  const delivered = launched.reduce((n, c) => n + c.stats.delivered, 0);
+  const launched = campaigns.data?.items.filter((c) => c.launched_at) ?? [];
+  const counted = launched.filter((c) => c.stats);
+  const sent = counted.reduce((n, c) => n + c.stats!.total, 0);
+  const delivered = counted.reduce((n, c) => n + c.stats!.delivered, 0);
 
   const steps: { key: MessageKey; done: boolean; to: string }[] = [
     { key: "overview.step.apiKey", done: (keys.data ?? []).some((k) => !k.revoked_at), to: "/developers" },
@@ -50,7 +51,7 @@ export function OverviewPage() {
                   <tr key={c.id}>
                     <td><Link to={`/campaigns/${c.id}`}>{c.name}</Link></td>
                     <td><CampaignStatusBadge status={c.status} /></td>
-                    <td>{c.stats.total ? `${formatNumber(c.stats.delivered, lang)} / ${formatNumber(c.stats.total, lang)}` : "—"}</td>
+                    <td>{c.stats?.total ? `${formatNumber(c.stats!.delivered, lang)} / ${formatNumber(c.stats!.total, lang)}` : "—"}</td>
                     <td>{formatDateTime(c.created_at, lang)}</td>
                   </tr>
                 ))}

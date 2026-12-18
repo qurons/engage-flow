@@ -35,7 +35,7 @@ describe("dashboard", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Auditoriya va narxni hisoblash" }));
     expect(await screen.findByText("Namuna xabarlar")).toBeInTheDocument();
-    expect(screen.getByText(/so'm/)).toBeInTheDocument();
+    expect(screen.getAllByText(/so'm/).length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Ishga tushirish" }));
     const dialog = await screen.findByRole("dialog");
@@ -73,5 +73,21 @@ describe("dashboard", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Yopish" }));
     await waitFor(() => expect(screen.queryByText(/^ef_live_[0-9a-f]{48}$/)).toBeNull());
     expect(screen.getByText("CI")).toBeInTheDocument();
+  });
+});
+
+describe("templates", () => {
+  it("creates a template with a body per locale", async () => {
+    renderAt("/templates");
+    await userEvent.click(await screen.findByRole("button", { name: "Yangi shablon" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Nomi"), "Test");
+    await userEvent.type(within(dialog).getByLabelText(/Matn: O'zbekcha/), "Salom {{{{ attributes.first_name }}");
+    await userEvent.type(within(dialog).getByLabelText(/Matn: Ruscha/), "Привет");
+    expect(within(dialog).getByText("attributes.first_name")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Saqlash" }));
+    const row = (await screen.findByText("Test")).closest("tr")!;
+    expect(within(row).getByText("uz")).toBeInTheDocument();
+    expect(within(row).getByText("ru")).toBeInTheDocument();
   });
 });

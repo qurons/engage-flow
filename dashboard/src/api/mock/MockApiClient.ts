@@ -1,12 +1,13 @@
 import type { ApiClient } from "../client";
 import { ApiError } from "../errors";
 import type {
-  ApiKey, ApiKeyCreated, Campaign, CampaignLaunch, CampaignPreview, Channel, ConsentRecord, Customer,
-  ErrorDetail, EventAccepted, Message, MessageStats, MessageStatus, Organization, Page, PageParams, Template,
+  ApiKey, ApiKeyCreated, Campaign, CampaignPreview, Channel, ConsentRecord, Customer,
+  ErrorDetail, EventAccepted, Message, MessageStatus, Organization, Page, PageParams, Segment, Template,
   Usage, UsageLine, WebhookEndpointCreated,
 } from "../types";
 import {
-  E164_RE, maskPhone, maskTelegram, matchesSegment, renderTemplate, smsSegments, templateVariables,
+  bodyFor, E164_RE, statsFromMessages, invalidVariableRoots, maskPhone, maskTelegram, matchesSegment, renderTemplate, smsSegments,
+  templateVariables,
 } from "../../lib/domain";
 import { hashUnit, publicId } from "./ids";
 import { seedDb, type MockDb } from "./seed";
@@ -58,6 +59,7 @@ export class MockApiClient implements ApiClient {
   private readonly idempotency = new Map<string, { fingerprint: string; result: unknown }>();
   private readonly executions = new Map<string, Execution>();
   private readonly ledger: { channel: Channel; quantity: number; at: number }[] = [];
+  private readonly templateVersions = new Map<string, NonNullable<Template["current"]>>();
 
   constructor(opts: MockOptions = {}) {
     this.latency = opts.latencyMs ?? 250;
@@ -263,21 +265,68 @@ export class MockApiClient implements ApiClient {
   // ---------- templates & segments ----------
 
   listTemplates(params?: PageParams) {
-    return this.respond(() => paginate(this.db.templates, params));
+    return this.respond(() => paginate(this.db.templates.filter((t) => t.status === "active"), params));
+  }
+
+  private validateVersion(channel: Channel, input: { default_locale: string; contents: Record<string, string> }): ErrorDetail[] {
+    const details: ErrorDetail[] = [];
+    const entries = Object.entries(input.contents).filter(([, body]) => body.trim() !== "");
+    if (entries.length === 0) details.push({ field: "contents", reason: "required" });
+    if (!input.contents[input.default_locale]?.trim()) details.push({ field: "default_locale", reason: "missing_content" });
+    for (const [loc, body] of entries) {
+      if (invalidVariableRoots(body).length) details.push({ field: `contents.${loc}`, reason: "unknown_variable_root" });
+      if (channel === "telegram" && body.length > 4096) details.push({ field: `contents.${loc}`, reason: "too_long" });
+    }
+    return details;
+  }
+
+  private newVersion(input: { default_locale: string; contents: Record<string, string> }, version: number) {
+    const contents = Object.fromEntries(Object.entries(input.contents).filter(([, b]) => b.trim() !== ""));
+    const variables = [...new Set(Object.values(contents).flatMap(templateVariables))];
+    return { id: this.id("tplv"), version, default_locale: input.default_locale, contents, variables, created_at: this.iso() };
+  }
+
+  private applyVersion(t: Template, v: NonNullable<Template["current"]>): Template {
+    Object.assign(t, {
+      current: v, version: v.version, latest_version: v.version, locale: v.default_locale,
+      content: v.contents[v.default_locale] ?? null, variables: v.variables, updated_at: this.iso(),
+    });
+    this.templateVersions.set(v.id, v);
+    return t;
   }
 
   createTemplate(input: Parameters<ApiClient["createTemplate"]>[0]) {
     return this.respond(() => {
-      const details: ErrorDetail[] = [];
-      if (!input.name.trim()) details.push({ field: "name", reason: "required" });
-      if (!input.content.trim()) details.push({ field: "content", reason: "required" });
-      if (input.channel === "telegram" && input.content.length > 4096) details.push({ field: "content", reason: "too_long" });
+      const details = this.validateVersion(input.channel, input);
+      if (!input.name.trim()) details.unshift({ field: "name", reason: "required" });
       if (details.length) throw validation(details);
-      const t: Template = {
-        id: this.id("tpl"), name: input.name.trim(), channel: input.channel, locale: input.locale, status: "active",
-        version: 1, content: input.content, variables: templateVariables(input.content), created_at: this.iso(),
-      };
+      const t = {
+        id: this.id("tpl"), name: input.name.trim(), channel: input.channel, purpose: input.purpose, status: "active",
+        created_at: this.iso(),
+      } as Template;
+      this.applyVersion(t, this.newVersion(input, 1));
       this.db.templates.unshift(t);
+      return t;
+    });
+  }
+
+  addTemplateVersion(id: string, input: Parameters<ApiClient["addTemplateVersion"]>[1]) {
+    return this.respond(() => {
+      const t = this.db.templates.find((x) => x.id === id);
+      if (!t) throw notFound("Template");
+      if (t.status === "archived") throw validation([{ field: "status", reason: "template_is_archived" }]);
+      const details = this.validateVersion(t.channel, input);
+      if (details.length) throw validation(details);
+      return this.applyVersion(t, this.newVersion(input, t.latest_version + 1));
+    });
+  }
+
+  archiveTemplate(id: string) {
+    return this.respond(() => {
+      const t = this.db.templates.find((x) => x.id === id);
+      if (!t) throw notFound("Template");
+      t.status = "archived";
+      t.updated_at = this.iso();
       return t;
     });
   }
@@ -289,7 +338,10 @@ export class MockApiClient implements ApiClient {
   createSegment(input: Parameters<ApiClient["createSegment"]>[0]) {
     return this.respond(() => {
       if (!input.name.trim()) throw validation([{ field: "name", reason: "required" }]);
-      const s = { id: this.id("seg"), name: input.name.trim(), definition: input.definition, created_at: this.iso() };
+      const s: Segment = {
+        id: this.id("seg"), name: input.name.trim(), definition: input.definition, version: 1, status: "active",
+        customer_count: null, created_at: this.iso(), updated_at: this.iso(),
+      };
       this.db.segments.unshift(s);
       return s;
     });
@@ -319,16 +371,17 @@ export class MockApiClient implements ApiClient {
       const details: ErrorDetail[] = [];
       if (!input.name.trim()) details.push({ field: "name", reason: "required" });
       const tpl = this.db.templates.find((t) => t.id === input.template_id);
-      if (!tpl) details.push({ field: "template_id", reason: "not_found" });
+      if (!tpl || tpl.status !== "active") details.push({ field: "template_id", reason: "not_found" });
       else if (tpl.channel !== input.channel) details.push({ field: "template_id", reason: "channel_mismatch" });
+      else if (tpl.purpose !== input.purpose) details.push({ field: "template_id", reason: "purpose_mismatch" });
       if (!this.db.segments.some((s) => s.id === input.segment_id)) details.push({ field: "segment_id", reason: "not_found" });
       if (input.scheduled_at && Date.parse(input.scheduled_at) <= this.now()) details.push({ field: "scheduled_at", reason: "must_be_future" });
       if (details.length) throw validation(details);
       const c: Campaign = {
         id: this.id("cmp"), name: input.name.trim(), channel: input.channel, purpose: input.purpose,
-        segment_id: input.segment_id, template_id: input.template_id, locale: input.locale, status: "draft",
+        segment_id: input.segment_id, template_id: input.template_id, status: "draft",
         scheduled_at: input.scheduled_at ?? null, launched_at: null, execution_id: null, recipient_count: null,
-        stats: { total: 0, queued: 0, accepted: 0, delivered: 0, failed: 0, unknown: 0 }, created_at: this.iso(),
+        execution: null, created_at: this.iso(), updated_at: this.iso(),
       };
       this.db.campaigns.unshift(c);
       return c;
@@ -339,7 +392,7 @@ export class MockApiClient implements ApiClient {
   private resolveAudience(c: Campaign) {
     const seg = this.db.segments.find((s) => s.id === c.segment_id);
     const tpl = this.db.templates.find((t) => t.id === c.template_id);
-    if (!seg || !tpl) throw notFound(seg ? "Template" : "Segment");
+    if (!seg || !tpl?.current) throw notFound(seg ? "Template" : "Segment");
     const matched = this.db.customers.filter((cu) => matchesSegment(cu, seg.definition));
     const recipients: Customer[] = [];
     let noAddress = 0, noConsent = 0, suppressed = 0;
@@ -351,6 +404,13 @@ export class MockApiClient implements ApiClient {
       else recipients.push(cu);
     }
     return { tpl, matched, recipients, noAddress, noConsent, suppressed };
+  }
+
+  /** Body for the recipient's locale (default-locale fallback) from the template's current version. */
+  private render(tpl: Template, c: Customer): { text: string; missing: string[]; locale: string } {
+    const v = tpl.current!;
+    const { locale, body } = bodyFor(v.contents, v.default_locale, c.locale);
+    return { ...renderTemplate(body, c), locale };
   }
 
   private units(channel: Channel, text: string): number {
@@ -366,7 +426,10 @@ export class MockApiClient implements ApiClient {
       const c = this.findCampaign(id);
       const a = this.resolveAudience(c);
       let messages = 0;
-      for (const r of a.recipients) messages += this.units(c.channel, renderTemplate(a.tpl.content, r).text);
+      for (const r of a.recipients) messages += this.units(c.channel, this.render(a.tpl, r).text);
+      const fee = Math.round(messages * MOCK_PRICES[c.channel] * 0.2);
+      const used = this.ledger.reduce((n, l) => n + l.quantity, 0);
+      const limit = 20_000;
       return {
         matched_count: a.matched.length,
         recipient_count: a.recipients.length,
@@ -375,16 +438,28 @@ export class MockApiClient implements ApiClient {
         excluded_no_address: a.noAddress,
         estimated_messages: messages,
         estimated_cost: { amount_minor: messages * MOCK_PRICES[c.channel], currency: "UZS" },
+        estimate: {
+          units: messages, unit: c.channel === "sms" ? "segment" : "message",
+          provider_cost_minor: messages * MOCK_PRICES[c.channel] - fee, platform_fee_minor: fee,
+          total_minor: messages * MOCK_PRICES[c.channel], currency: "UZS",
+        },
+        quota: {
+          allowed: used + messages <= limit, reason: used + messages <= limit ? null : "messages_per_month",
+          messages_used: used, messages_limit: limit, recipients_per_campaign_limit: 10_000,
+        },
         sample: a.recipients.slice(0, 3).map((r) => {
-          const out = renderTemplate(a.tpl.content, r);
-          return { customer_id: r.id, recipient_masked: this.mask(r, c.channel), rendered: out.text, missing_variables: out.missing };
+          const out = this.render(a.tpl, r);
+          return {
+            customer_id: r.id, recipient_masked: this.mask(r, c.channel), locale: out.locale, rendered: out.text,
+            missing_variables: out.missing, sms_segments: c.channel === "sms" ? smsSegments(out.text).segments : null,
+          };
         }),
       };
     });
   }
 
   launchCampaign(id: string, idempotencyKey: string) {
-    return this.respond<CampaignLaunch>(() =>
+    return this.respond<Campaign>(() =>
       this.idempotent("launch", idempotencyKey, { id }, () => {
         const c = this.findCampaign(id);
         if (c.status !== "draft") {
@@ -392,16 +467,19 @@ export class MockApiClient implements ApiClient {
         }
         const a = this.resolveAudience(c);
         if (a.recipients.length === 0) throw new ApiError({ code: "CONSENT_REQUIRED", message: "No recipients with valid consent", status: 422 });
-        return this.startExecution(c, a.recipients, a.tpl, this.now());
+        this.startExecution(c, a.recipients, a.tpl, this.now());
+        return c;
       }),
     );
   }
 
-  private startExecution(c: Campaign, recipients: Customer[], tpl: Template, atMs: number): CampaignLaunch {
+  private startExecution(c: Campaign, recipients: Customer[], tpl: Template, atMs: number): void {
     const executionId = publicId("exe", atMs);
     const at = new Date(atMs).toISOString();
+    let units = 0;
     const messages: Message[] = recipients.map((r) => {
-      const text = renderTemplate(tpl.content, r).text;
+      const text = this.render(tpl, r).text;
+      units += this.units(c.channel, text);
       this.ledger.push({ channel: c.channel, quantity: this.units(c.channel, text), at: atMs });
       return {
         id: publicId("msg", atMs), campaign_id: c.id, customer_id: r.id, channel: c.channel, status: "QUEUED",
@@ -413,16 +491,33 @@ export class MockApiClient implements ApiClient {
     const scheduled = c.scheduled_at && Date.parse(c.scheduled_at) > atMs;
     Object.assign(c, {
       status: scheduled ? "scheduled" : "running", launched_at: at, execution_id: executionId,
-      recipient_count: recipients.length,
+      recipient_count: recipients.length, updated_at: at,
+      execution: {
+        id: executionId, template_version_id: tpl.current!.id, segment_version: 1, recipient_count: recipients.length,
+        estimated_units: units, estimated_amount_minor: units * MOCK_PRICES[c.channel], currency: "UZS",
+        dispatch_at: scheduled ? c.scheduled_at : at, created_at: at,
+      },
     });
     this.advance(c);
-    return { campaign_id: c.id, execution_id: executionId, status: c.status };
+  }
+
+  cancelCampaign(id: string) {
+    return this.respond(() => {
+      const c = this.findCampaign(id);
+      if (c.status !== "draft" && c.status !== "scheduled") {
+        throw validation([{ field: "status", reason: `campaign_is_${c.status}` }], "Campaign cannot be cancelled in its current state");
+      }
+      this.executions.delete(c.id);
+      c.status = "cancelled";
+      c.updated_at = this.iso();
+      return c;
+    });
   }
 
   /** Simulated dispatch timeline: queued → accepted by provider → delivered / failed / unknown. */
   private advance(c: Campaign): Campaign {
     const ex = this.executions.get(c.id);
-    if (!ex) return c;
+    if (!ex || c.status === "cancelled") return c;
     const start = c.scheduled_at ? Math.max(ex.launchedAtMs, Date.parse(c.scheduled_at)) : ex.launchedAtMs;
     const elapsed = this.now() - start;
     if (elapsed < 0) return c;
@@ -455,14 +550,7 @@ export class MockApiClient implements ApiClient {
       m.status = target;
       m.updated_at = stepAt(elapsed < 4000 ? 1500 : 4000);
     }
-    const s: MessageStats = { total: ex.messages.length, queued: 0, accepted: 0, delivered: 0, failed: 0, unknown: 0 };
-    for (const m of ex.messages) {
-      if (m.status === "DELIVERED") s.delivered++;
-      else if (m.status === "ACCEPTED_BY_PROVIDER") s.accepted++;
-      else if (m.status === "FAILED_PERMANENT" || m.status === "REJECTED_POLICY") s.failed++;
-      else if (m.status === "DELIVERY_UNKNOWN") s.unknown++;
-      else s.queued++;
-    }
+    const s = statsFromMessages(ex.messages);
     c.stats = s;
     if (c.status === "scheduled") c.status = "running";
     if (elapsed >= 4000 && c.status === "running") c.status = "completed";
@@ -489,15 +577,14 @@ export class MockApiClient implements ApiClient {
   }
 
   private seedCompletedCampaign(): void {
-    const tpl = this.db.templates[2]!;
+    const tpl = this.db.templates[1]!;
     const seg = this.db.segments[2]!;
     const atMs = this.now() - 6 * 86_400_000;
     const c: Campaign = {
       id: publicId("cmp", atMs - 3_600_000), name: "Savatcha eslatmasi (Telegram)", channel: "telegram",
-      purpose: "marketing", segment_id: seg.id, template_id: tpl.id, locale: "uz", status: "draft",
-      scheduled_at: null, launched_at: null, execution_id: null, recipient_count: null,
-      stats: { total: 0, queued: 0, accepted: 0, delivered: 0, failed: 0, unknown: 0 },
-      created_at: new Date(atMs - 3_600_000).toISOString(),
+      purpose: "marketing", segment_id: seg.id, template_id: tpl.id, status: "draft",
+      scheduled_at: null, launched_at: null, execution_id: null, recipient_count: null, execution: null,
+      created_at: new Date(atMs - 3_600_000).toISOString(), updated_at: new Date(atMs - 3_600_000).toISOString(),
     };
     this.db.campaigns.push(c);
     const a = this.resolveAudience(c);
@@ -520,6 +607,10 @@ export class MockApiClient implements ApiClient {
           unit: ch === "sms" ? "segment" : "message",
           quantity, included: INCLUDED[ch],
           amount: { amount_minor: billable * MOCK_PRICES[ch], currency: "UZS" },
+          components: {
+            provider_cost: Math.round(billable * MOCK_PRICES[ch] * 0.8),
+            platform_fee: billable * MOCK_PRICES[ch] - Math.round(billable * MOCK_PRICES[ch] * 0.8),
+          },
         };
       });
       lines.push({ usage_type: "events.ingested", unit: "event", quantity: this.db.events.length, included: 100_000,
@@ -527,7 +618,10 @@ export class MockApiClient implements ApiClient {
       const base = 49_000_000; // Start plan: 490 000 UZS / month
       return {
         period_start: new Date(start).toISOString(), period_end: new Date(end).toISOString(),
-        plan: { code: "start", name: "Start" }, lines,
+        plan: { code: "start", name: "Start", currency: "UZS", monthly_fee_minor: base, limits: { messages_per_month: 20_000, recipients_per_campaign: 10_000 } },
+        lines,
+        messages_used: lines.slice(0, 2).reduce((n, l) => n + l.quantity, 0),
+        messages_limit: 20_000,
         total: { amount_minor: base + lines.reduce((n, l) => n + l.amount.amount_minor, 0), currency: "UZS" },
       };
     });
@@ -586,7 +680,10 @@ export class MockApiClient implements ApiClient {
       if (url && url.protocol !== "https:") details.push({ field: "url", reason: "https_required" });
       if (input.events.length === 0) details.push({ field: "events", reason: "at_least_one" });
       if (details.length) throw validation(details);
-      const ep = { id: this.id("whe"), url: input.url, events: input.events, status: "active" as const, created_at: this.iso() };
+      const ep = {
+        id: this.id("whe"), url: input.url, description: input.description?.trim() || null, events: input.events,
+        status: "active" as const, created_at: this.iso(), updated_at: this.iso(),
+      };
       this.db.webhooks.unshift(ep);
       const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
       return { ...ep, signing_secret: `whsec_${secret}` };

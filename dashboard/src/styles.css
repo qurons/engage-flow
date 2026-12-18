@@ -156,3 +156,4 @@ legend { font-weight: 550; margin-bottom: 6px; }
 
 .signin { min-height: 100vh; display: grid; place-items: center; }
 .signin .card { width: min(380px, 92vw); text-align: center; padding: 28px; }
+.nowrap { white-space: nowrap; }

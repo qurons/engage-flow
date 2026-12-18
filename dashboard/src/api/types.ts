@@ -122,44 +122,74 @@ export interface EventAccepted {
 
 // ---- Templates and segments ----
 
+/** An immutable template version: one body per locale, with a default-locale fallback. */
+export interface TemplateVersion {
+  id: string;
+  version: number;
+  default_locale: string;
+  contents: Record<string, string>;
+  variables: string[];
+  created_at: string;
+}
+
 export interface Template {
   id: string;
   name: string;
   channel: Channel;
-  locale: string;
+  purpose: ConsentPurpose;
   status: "active" | "archived";
+  latest_version: number;
+  /** Summary of the current version's default locale. */
   version: number;
-  content: string;
-  variables: string[];
+  locale: string | null;
+  content: string | null;
+  variables: string[] | null;
+  current: TemplateVersion | null;
   created_at: string;
+  updated_at: string;
 }
 
 export interface TemplateInput {
   name: string;
   channel: Channel;
-  locale: string;
-  content: string;
+  purpose: ConsentPurpose;
+  default_locale: string;
+  contents: Record<string, string>;
 }
 
-export type SegmentOperator = "eq" | "neq" | "contains" | "exists";
+export interface TemplateVersionInput {
+  default_locale: string;
+  contents: Record<string, string>;
+}
+
+export type SegmentOperator =
+  | "eq" | "neq" | "in" | "contains" | "exists" | "not_exists" | "gt" | "gte" | "lt" | "lte"
+  | "has" | "not_has" | "after" | "before" | "performed" | "not_performed";
 
 export interface SegmentCondition {
-  /** `locale`, `tags`, or `attributes.<key>` */
+  /** `attributes.<key>`, `tag`/`tags`, `locale`, `external_id`, `created_at` or `event` */
   field: string;
   op: SegmentOperator;
-  value?: string;
+  value?: string | number | string[];
+  within_days?: number;
 }
 
+/** JSON rule tree (max depth 3, 50 conditions); an empty list matches every customer. */
 export interface SegmentDefinition {
-  match: "all" | "any";
-  conditions: SegmentCondition[];
+  match?: "all" | "any";
+  conditions: (SegmentCondition | SegmentDefinition)[];
 }
 
 export interface Segment {
   id: string;
   name: string;
   definition: SegmentDefinition;
+  version: number;
+  status: "active" | "archived";
+  /** Only with GET /v1/segments/{id}?count=true. */
+  customer_count: number | null;
   created_at: string;
+  updated_at: string;
 }
 
 export interface SegmentInput {
@@ -180,6 +210,20 @@ export interface MessageStats {
   unknown: number;
 }
 
+/** The immutable audience snapshot taken at launch; its id is the execution id. */
+export interface CampaignExecution {
+  id: string;
+  template_version_id: string;
+  segment_version: number;
+  recipient_count: number;
+  estimated_units: number;
+  estimated_amount_minor: number;
+  currency: string;
+  dispatch_at: string;
+  created_at: string;
+}
+
+/** Recipients get the template body for their own locale, falling back to the template's default. */
 export interface Campaign {
   id: string;
   name: string;
@@ -187,14 +231,16 @@ export interface Campaign {
   purpose: ConsentPurpose;
   segment_id: string;
   template_id: string;
-  locale: string;
   status: CampaignStatus;
   scheduled_at: string | null;
   launched_at: string | null;
   execution_id: string | null;
   recipient_count: number | null;
-  stats: MessageStats;
+  execution: CampaignExecution | null;
+  /** Not on the API's campaign resource; the dashboard derives it from GET /v1/messages?campaign_id=. */
+  stats?: MessageStats;
   created_at: string;
+  updated_at: string;
 }
 
 export interface CampaignInput {
@@ -203,15 +249,33 @@ export interface CampaignInput {
   purpose: ConsentPurpose;
   segment_id: string;
   template_id: string;
-  locale: string;
   scheduled_at?: string | null;
 }
 
 export interface PreviewSample {
   customer_id: string;
   recipient_masked: string;
+  locale: string;
   rendered: string;
   missing_variables: string[];
+  sms_segments: number | null;
+}
+
+export interface CostEstimate {
+  units: number;
+  unit: string;
+  provider_cost_minor: number;
+  platform_fee_minor: number;
+  total_minor: number;
+  currency: string;
+}
+
+export interface QuotaCheck {
+  allowed: boolean;
+  reason: string | null;
+  messages_used: number;
+  messages_limit: number | null;
+  recipients_per_campaign_limit: number | null;
 }
 
 export interface CampaignPreview {
@@ -223,12 +287,8 @@ export interface CampaignPreview {
   estimated_messages: number;
   estimated_cost: Money;
   sample: PreviewSample[];
-}
-
-export interface CampaignLaunch {
-  campaign_id: string;
-  execution_id: string;
-  status: CampaignStatus;
+  estimate?: CostEstimate;
+  quota?: QuotaCheck;
 }
 
 /** Message state model, 05_SRS.md §4. ACCEPTED_BY_PROVIDER is never shown as delivered. */
@@ -265,7 +325,12 @@ export interface Message {
   recipient_masked: string;
   error_code: string | null;
   error_message: string | null;
+  /** Present on GET /v1/messages/{id}; list rows omit it. */
   attempts: MessageAttempt[];
+  purpose?: ConsentPurpose;
+  provider?: string | null;
+  accepted_at?: string | null;
+  delivered_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -278,14 +343,26 @@ export interface UsageLine {
   quantity: number;
   included: number;
   amount: Money;
+  /** Amount split, e.g. provider_cost / platform_fee / credit (minor units). */
+  components?: Record<string, number>;
+}
+
+export interface Plan {
+  code: string;
+  name: string;
+  currency?: string;
+  monthly_fee_minor?: number;
+  limits?: Record<string, number>;
 }
 
 export interface Usage {
   period_start: string;
   period_end: string;
-  plan: { code: string; name: string };
+  plan: Plan;
   lines: UsageLine[];
   total: Money;
+  messages_used?: number;
+  messages_limit?: number | null;
 }
 
 export interface ProviderAccount {
@@ -294,6 +371,7 @@ export interface ProviderAccount {
   provider: string;
   display_name: string;
   status: "active" | "pending" | "disabled";
+  platform_default?: boolean;
   created_at: string;
 }
 
@@ -330,9 +408,11 @@ export interface ApiKeyInput {
 export interface WebhookEndpoint {
   id: string;
   url: string;
+  description?: string | null;
   events: string[];
   status: "active" | "disabled";
   created_at: string;
+  updated_at?: string;
 }
 
 export interface WebhookEndpointCreated extends WebhookEndpoint {
@@ -342,6 +422,7 @@ export interface WebhookEndpointCreated extends WebhookEndpoint {
 
 export interface WebhookEndpointInput {
   url: string;
+  description?: string;
   events: string[];
 }
 

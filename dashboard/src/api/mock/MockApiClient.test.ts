@@ -96,17 +96,65 @@ describe("MockApiClient", () => {
 
     let c = await api.getCampaign(draft.id);
     expect(c.status).toBe("running");
-    expect(c.stats.queued).toBe(c.stats.total);
+    expect(c.stats!.queued).toBe(c.stats!.total);
 
     tick(5000);
     c = await api.getCampaign(draft.id);
     expect(c.status).toBe("completed");
-    const { total, queued, accepted, delivered, failed, unknown } = c.stats;
+    const { total, queued, accepted, delivered, failed, unknown } = c.stats!;
     expect(queued).toBe(0);
     expect(accepted + delivered + failed + unknown).toBe(total);
     const messages = (await api.listCampaignMessages(draft.id, { limit: 100 })).items;
     expect(messages.filter((m) => m.status === "DELIVERED")).toHaveLength(delivered);
     expect(messages.filter((m) => m.status === "ACCEPTED_BY_PROVIDER")).toHaveLength(accepted);
+  });
+
+  it("versions templates immutably and renders each recipient in their own locale with default fallback", async () => {
+    const { api } = setup();
+    const tpl = await api.createTemplate({
+      name: "Salom", channel: "sms", purpose: "marketing", default_locale: "uz",
+      contents: { uz: "Salom {{ attributes.first_name }}", ru: "Привет {{ attributes.first_name | default: \"друг\" }}" },
+    });
+    expect(tpl.current!.variables).toEqual(["attributes.first_name"]);
+    const v2 = await api.addTemplateVersion(tpl.id, { default_locale: "uz", contents: { uz: "Salom!!" } });
+    expect([v2.version, v2.current!.contents]).toEqual([2, { uz: "Salom!!" }]);
+    const bad = await rejects(api.addTemplateVersion(tpl.id, { default_locale: "uz", contents: { uz: "{{ user.password }}" } }));
+    expect(bad.fieldError("contents.uz")).toBe("unknown_variable_root");
+
+    const seg = (await api.listSegments()).items.find((s) => s.definition.conditions.length === 0)!;
+    const cmp = await api.createCampaign({ name: "x", channel: "sms", purpose: "marketing", segment_id: seg.id, template_id: tpl.id });
+    await api.addTemplateVersion(tpl.id, { default_locale: "uz", contents: { uz: "UZ {{ attributes.first_name }}", ru: "RU {{ attributes.first_name }}" } });
+    const preview = await api.previewCampaign(cmp.id);
+    for (const s of preview.sample) expect(s.rendered.startsWith(s.locale.toUpperCase())).toBe(true);
+    expect(preview.estimate!.provider_cost_minor + preview.estimate!.platform_fee_minor).toBe(preview.estimate!.total_minor);
+
+    const archived = await api.archiveTemplate(tpl.id);
+    expect(archived.status).toBe("archived");
+    expect((await api.listTemplates()).items.some((t) => t.id === tpl.id)).toBe(false);
+  });
+
+  it("rejects a template whose purpose differs from the campaign's", async () => {
+    const { api } = setup();
+    const tpl = await api.createTemplate({ name: "OTP", channel: "sms", purpose: "transactional", default_locale: "uz", contents: { uz: "Kod" } });
+    const seg = (await api.listSegments()).items[0]!;
+    const err = await rejects(api.createCampaign({ name: "x", channel: "sms", purpose: "marketing", segment_id: seg.id, template_id: tpl.id }));
+    expect(err.fieldError("template_id")).toBe("purpose_mismatch");
+  });
+
+  it("cancels a scheduled campaign so it never dispatches", async () => {
+    const { api, tick } = setup();
+    const draft = (await api.listCampaigns()).items.find((c) => c.status === "draft")!;
+    const scheduled = await api.createCampaign({
+      name: "later", channel: draft.channel, purpose: draft.purpose, segment_id: draft.segment_id, template_id: draft.template_id,
+      scheduled_at: "2026-12-18T12:00:00Z",
+    });
+    const launched = await api.launchCampaign(scheduled.id, "k");
+    expect(launched.status).toBe("scheduled");
+    expect(launched.execution!.dispatch_at).toBe("2026-12-18T12:00:00Z");
+    expect((await api.cancelCampaign(scheduled.id)).status).toBe("cancelled");
+    tick(3 * 3_600_000);
+    expect((await api.getCampaign(scheduled.id)).status).toBe("cancelled");
+    expect((await rejects(api.cancelCampaign(scheduled.id))).code).toBe("VALIDATION_ERROR");
   });
 
   it("shows an API key secret only in the create response", async () => {

@@ -66,3 +66,10 @@ it("calls onUnauthorized on 401", async () => {
   await expect(api.getUsage()).rejects.toMatchObject({ code: "AUTHENTICATION_REQUIRED", status: 401 });
   expect(onUnauthorized).toHaveBeenCalledOnce();
 });
+
+it("lists a campaign's messages through /v1/messages?campaign_id=", async () => {
+  const f = fakeFetch(200, { data: [], meta: { request_id: "r" } });
+  const api = new HttpApiClient({ fetchImpl: f as unknown as typeof fetch });
+  await api.listCampaignMessages("cmp_1", { limit: 100 });
+  expect(f.mock.calls[0]![0]).toBe("/v1/messages?limit=100&campaign_id=cmp_1");
+});

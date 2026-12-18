@@ -4,17 +4,34 @@ import { useApi } from "../api/context";
 import type { Segment, SegmentCondition, SegmentDefinition, SegmentInput, SegmentOperator } from "../api/types";
 import { Card, Empty, ErrorBanner, Field, Loading, Modal, PageHeader, fieldError } from "../components/ui";
 import { useI18n, type TFn } from "../i18n";
+import { isGroup } from "../lib/domain";
 import { formatDateTime } from "../lib/format";
 
-const FIELDS = ["attributes.city", "attributes.first_name", "attributes.orders_count", "locale", "tags"];
-const OPS: SegmentOperator[] = ["eq", "neq", "contains", "exists"];
+/** Fields and operators the builder offers; the API accepts more (nested groups, events, dates). */
+const OPS_BY_FIELD: Record<string, SegmentOperator[]> = {
+  "attributes.city": ["eq", "neq", "contains", "exists", "not_exists"],
+  "attributes.first_name": ["eq", "neq", "contains", "exists", "not_exists"],
+  "attributes.orders_count": ["gt", "gte", "lt", "lte", "eq", "exists"],
+  locale: ["eq", "neq"],
+  tag: ["has", "not_has"],
+  external_id: ["exists", "not_exists"],
+};
+const FIELDS = Object.keys(OPS_BY_FIELD);
+const NO_VALUE: SegmentOperator[] = ["exists", "not_exists"];
+const NUMERIC: SegmentOperator[] = ["gt", "gte", "lt", "lte"];
 
-export function describeSegment(def: SegmentDefinition, t: TFn): string {
+export function describeSegment(def: SegmentDefinition, t: TFn, nested = false): string {
   if (def.conditions.length === 0) return t("segments.noConditions");
-  const join = def.match === "all" ? " ∧ " : " ∨ ";
-  return def.conditions
-    .map((c) => `${c.field} ${t(`segments.op.${c.op}`)}${c.op === "exists" ? "" : ` "${c.value ?? ""}"`}`)
+  const join = (def.match ?? "all") === "all" ? " ∧ " : " ∨ ";
+  const text = def.conditions
+    .map((c) => {
+      if (isGroup(c)) return describeSegment(c, t, true);
+      const value = NO_VALUE.includes(c.op) ? "" : ` ${JSON.stringify(c.value ?? "")}`;
+      const days = c.within_days ? ` (${t("segments.withinDays", { days: c.within_days })})` : "";
+      return `${c.field} ${t(`segments.op.${c.op}`)}${value}${days}`;
+    })
     .join(join);
+  return nested ? `(${text})` : text;
 }
 
 export function SegmentsPage() {
@@ -29,12 +46,13 @@ export function SegmentsPage() {
         <ErrorBanner error={list.error} />
         {list.isPending ? <Loading /> : list.data?.items.length === 0 ? <Empty /> : (
           <table className="table">
-            <thead><tr><th>{t("common.name")}</th><th>{t("segments.conditions")}</th><th>{t("common.createdAt")}</th></tr></thead>
+            <thead><tr><th>{t("common.name")}</th><th>{t("segments.conditions")}</th><th>{t("segments.version")}</th><th>{t("common.createdAt")}</th></tr></thead>
             <tbody>
               {list.data?.items.map((s) => (
                 <tr key={s.id}>
                   <td>{s.name}</td>
                   <td className="mono small">{describeSegment(s.definition, t)}</td>
+                  <td>v{s.version}</td>
                   <td>{formatDateTime(s.created_at, lang)}</td>
                 </tr>
               ))}
@@ -53,7 +71,9 @@ export function SegmentModal({ open, onClose, onCreated }: { open: boolean; onCl
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [match, setMatch] = useState<"all" | "any">("all");
-  const [conds, setConds] = useState<SegmentCondition[]>([{ field: "attributes.city", op: "eq", value: "" }]);
+  const [conds, setConds] = useState<{ field: string; op: SegmentOperator; value: string }[]>([
+    { field: "attributes.city", op: "eq", value: "" },
+  ]);
   const create = useMutation({
     mutationFn: (input: SegmentInput) => api.createSegment(input),
     onSuccess: (s) => {
@@ -62,13 +82,23 @@ export function SegmentModal({ open, onClose, onCreated }: { open: boolean; onCl
       onClose();
     },
   });
-  const update = (i: number, patch: Partial<SegmentCondition>) =>
-    setConds(conds.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const update = (i: number, patch: Partial<(typeof conds)[number]>) =>
+    setConds(conds.map((c, j) => {
+      if (j !== i) return c;
+      const next = { ...c, ...patch };
+      if (patch.field && !OPS_BY_FIELD[patch.field]!.includes(next.op)) next.op = OPS_BY_FIELD[patch.field]![0]!;
+      return next;
+    }));
+  const toCondition = (c: (typeof conds)[number]): SegmentCondition => {
+    if (NO_VALUE.includes(c.op)) return { field: c.field, op: c.op };
+    const v = c.value.trim();
+    return { field: c.field, op: c.op, value: NUMERIC.includes(c.op) && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : v };
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate({
       name,
-      definition: { match, conditions: conds.map((c) => (c.op === "exists" ? { field: c.field, op: c.op } : { ...c, value: c.value?.trim() ?? "" })) },
+      definition: { match, conditions: conds.map(toCondition) },
     });
   };
   return (
@@ -100,15 +130,16 @@ export function SegmentModal({ open, onClose, onCreated }: { open: boolean; onCl
               {FIELDS.map((f) => <option key={f} value={f}>{f}</option>)}
             </select>
             <select aria-label={t("segments.op")} value={c.op} onChange={(e) => update(i, { op: e.target.value as SegmentOperator })}>
-              {OPS.map((o) => <option key={o} value={o}>{t(`segments.op.${o}`)}</option>)}
+              {OPS_BY_FIELD[c.field]!.map((o) => <option key={o} value={o}>{t(`segments.op.${o}`)}</option>)}
             </select>
-            {c.op !== "exists" && (
-              <input aria-label={t("segments.value")} value={c.value ?? ""} onChange={(e) => update(i, { value: e.target.value })} />
+            {!NO_VALUE.includes(c.op) && (
+              <input aria-label={t("segments.value")} inputMode={NUMERIC.includes(c.op) ? "numeric" : undefined}
+                value={c.value} onChange={(e) => update(i, { value: e.target.value })} />
             )}
             <button type="button" className="btn btn-small" onClick={() => setConds(conds.filter((_, j) => j !== i))}>{t("segments.remove")}</button>
           </div>
         ))}
-        <button type="button" className="btn btn-small" onClick={() => setConds([...conds, { field: "tags", op: "contains", value: "" }])}>
+        <button type="button" className="btn btn-small" onClick={() => setConds([...conds, { field: "tag", op: "has", value: "" }])}>
           + {t("segments.addCondition")}
         </button>
       </form>

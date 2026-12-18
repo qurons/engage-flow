@@ -39,46 +39,39 @@ Envelopes, error codes and conventions follow `docs/08_API_SPECIFICATION.md` and
 `{data, meta}` / `{error, meta}`, `meta.next_cursor` with `?limit=&cursor=`, prefixed ids, ISO-8601 UTC,
 snake_case, money as `{amount_minor, currency}`.
 
-Endpoints the dashboard calls. ✅ = in the step 2 backend PR, 📄 = in the 08 spec, ➕ = **proposed by
-the dashboard**, to be confirmed when that module is built:
+Endpoints the dashboard calls, and the backend PR that provides each (#1 core platform, #3 messaging,
+#4 templates/segments/campaigns/billing/webhooks). ➕ = **proposed by the dashboard**, not built yet:
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/v1/organizations` | ✅ list mine, with `role` |
-| GET, POST | `/v1/customers` (`?q=` search ➕) | ✅ |
-| GET, PATCH | `/v1/customers/{id}` | ✅ |
-| GET, POST | `/v1/customers/{id}/consents` | ✅ |
-| GET, POST | `/v1/api-keys`; DELETE `/v1/api-keys/{id}` revokes | ✅ |
-| POST | `/v1/events` (Idempotency-Key) | 📄 |
-| GET | `/v1/events?customer_id=&event_name=` | ➕ |
-| GET, POST | `/v1/templates` | 📄 |
-| GET | `/v1/segments`; POST | ➕ / 📄 |
-| GET | `/v1/campaigns` | ➕ |
-| POST | `/v1/campaigns`, `/v1/campaigns/{id}/preview`, `/v1/campaigns/{id}/launch` (Idempotency-Key) | 📄 |
-| GET | `/v1/campaigns/{id}` | 📄 |
-| GET | `/v1/campaigns/{id}/messages` | ➕ |
-| GET | `/v1/messages/{id}` | 📄 |
-| GET | `/v1/usage` | 📄 |
-| GET | `/v1/provider-accounts` | ➕ |
-| GET | `/v1/webhook-endpoints`; POST | ➕ / 📄 |
+| GET | `/v1/organizations` | #1 (user token only) |
+| GET, POST | `/v1/customers` (`?q=` search ➕) | #1 |
+| GET, PATCH | `/v1/customers/{id}` | #1 |
+| GET, POST | `/v1/customers/{id}/consents` | #1 |
+| GET, POST | `/v1/api-keys`; DELETE `/v1/api-keys/{id}` revokes | #1 |
+| POST | `/v1/events` (Idempotency-Key) | #3 |
+| GET | `/v1/events?customer_id=&event_name=` | #3 |
+| GET | `/v1/messages?campaign_id=`, `/v1/messages/{id}` | #3 |
+| GET | `/v1/provider-accounts` | #3 |
+| GET, POST | `/v1/templates`; POST `/v1/templates/{id}/versions`, `/v1/templates/{id}/archive` | #4 |
+| GET, POST | `/v1/segments` | #4 |
+| GET, POST | `/v1/campaigns`; GET `/v1/campaigns/{id}` | #4 |
+| POST | `/v1/campaigns/{id}/preview`, `/launch` (Idempotency-Key, 202), `/cancel` | #4 |
+| GET | `/v1/usage` | #4 |
+| GET, POST | `/v1/webhook-endpoints` | #4 |
 
-Response shapes the dashboard expects are the types in `src/api/types.ts`. The proposed ones worth a
-look from the backend side: `CampaignPreview` (matched count, exclusions by reason, estimated messages
-and cost, masked samples), `Campaign.stats` (`queued/accepted/delivered/failed/unknown`; accepted by
-the provider is never counted as delivered), `Message.attempts`, and `Usage.lines`.
+Model notes that matter for the UI:
+
+- **Templates** are multi-locale and versioned: each version has `default_locale` + `contents`
+  (`{locale: body}`); edits create a new immutable version and launched campaigns keep the version they
+  pinned. Campaigns have no locale: each recipient gets the body for their locale, falling back to the
+  default. Placeholders are logic-free `{{ attributes.x }}` / `{{ customer.external_id }}` with optional
+  `| default: "…"`; `src/lib/domain.ts` mirrors the backend grammar for live previews.
+- **Template purpose** (marketing / transactional) must match the campaign's purpose.
+- **Segments** are a JSON rule tree (`all`/`any`, nesting, `tag has`, numeric comparisons, events). The
+  builder offers a subset; any definition from the API is displayed.
+- **Campaign counters** are not on the campaign resource. The results view derives them from
+  `GET /v1/messages?campaign_id=` (first 100 messages, flagged in the UI when there are more). A
+  per-campaign stats endpoint would be a good addition ➕. The mock still sends `stats`.
 
 ## Layout
-
-```text
-src/api/          ApiClient interface, HttpApiClient, ApiError, wire types, mock/
-src/lib/          template rendering, SMS part counting, segment matching, masking, OIDC, formatting
-src/i18n/         uz (source of keys) and ru dictionaries; ru must define every uz key
-src/components/   layout, auth gate, shared UI (dialog, field, badges, error banner)
-src/pages/        one file per screen
-```
-
-Personal data: phone numbers and Telegram ids are masked in lists, previews and message views; the full
-value appears only on the customer profile.
-
-Not yet built: Analytics page, invoice history, member management UI, provider connection forms,
-organization switcher (the first organization is used).

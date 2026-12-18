@@ -33,7 +33,7 @@ export function CampaignsPage() {
                   <td><Badge>{t(`channel.${c.channel}`)}</Badge></td>
                   <td><CampaignStatusBadge status={c.status} /></td>
                   <td>{c.recipient_count != null ? formatNumber(c.recipient_count, lang) : "—"}</td>
-                  <td>{c.stats.total ? `${formatNumber(c.stats.delivered, lang)} (${percent(c.stats.delivered, c.stats.total)})` : "—"}</td>
+                  <td>{c.stats?.total ? `${formatNumber(c.stats!.delivered, lang)} (${percent(c.stats!.delivered, c.stats!.total)})` : "—"}</td>
                   <td>{formatDateTime(c.created_at, lang)}</td>
                 </tr>
               ))}

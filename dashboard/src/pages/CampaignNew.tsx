@@ -27,14 +27,15 @@ export function CampaignNewPage() {
   const [purpose, setPurpose] = useState<ConsentPurpose>("marketing");
   const [channel, setChannel] = useState<Channel>("sms");
   const [segmentId, setSegmentId] = useState("");
-  const [locale, setLocale] = useState("uz");
   const [templateId, setTemplateId] = useState("");
   const [when, setWhen] = useState<"now" | "later">("now");
   const [scheduledAt, setScheduledAt] = useState("");
 
   const segments = useQuery({ queryKey: ["segments"], queryFn: () => api.listSegments({ limit: 100 }) });
   const templates = useQuery({ queryKey: ["templates"], queryFn: () => api.listTemplates({ limit: 100 }) });
-  const matchingTemplates = (templates.data?.items ?? []).filter((x) => x.channel === channel && x.locale === locale && x.status === "active");
+  const matchingTemplates = (templates.data?.items ?? []).filter(
+    (x) => x.channel === channel && x.purpose === purpose && x.status === "active",
+  );
   const template = matchingTemplates.find((x) => x.id === templateId);
 
   const create = useMutation({
@@ -55,7 +56,7 @@ export function CampaignNewPage() {
 
   const submit = () =>
     create.mutate({
-      name: name.trim(), purpose, channel, segment_id: segmentId, template_id: templateId, locale,
+      name: name.trim(), purpose, channel, segment_id: segmentId, template_id: templateId,
       scheduled_at: when === "later" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
     });
 
@@ -81,7 +82,7 @@ export function CampaignNewPage() {
               <fieldset className="radios">
                 <legend>{t("campaigns.wizard.type")}</legend>
                 {(["marketing", "transactional"] as const).map((p) => (
-                  <label key={p}><input type="radio" name="purpose" checked={purpose === p} onChange={() => setPurpose(p)} /> {t(`purpose.${p}`)}</label>
+                  <label key={p}><input type="radio" name="purpose" checked={purpose === p} onChange={() => { setPurpose(p); setTemplateId(""); }} /> {t(`purpose.${p}`)}</label>
                 ))}
                 <p className="hint">{t("campaigns.purposeHint")}</p>
               </fieldset>
@@ -111,14 +112,7 @@ export function CampaignNewPage() {
           )}
           {step === 3 && (
             <>
-              <Field label={t("common.locale")}>
-                {(id) => (
-                  <select id={id} value={locale} onChange={(e) => { setLocale(e.target.value); setTemplateId(""); }}>
-                    <option value="uz">{t("locale.uz")}</option>
-                    <option value="ru">{t("locale.ru")}</option>
-                  </select>
-                )}
-              </Field>
+              <p className="hint">{t("campaigns.localeHint")}</p>
               {templates.isPending ? <Loading /> : matchingTemplates.length === 0 ? (
                 <p className="alert alert-warning">{t("campaigns.noTemplates")} <Link to="/templates">{t("nav.templates")}</Link></p>
               ) : (
@@ -127,7 +121,11 @@ export function CampaignNewPage() {
                   {matchingTemplates.map((x) => (
                     <label key={x.id} className="option-card">
                       <input type="radio" name="template" checked={templateId === x.id} onChange={() => setTemplateId(x.id)} />
-                      <span><strong>{x.name}</strong><br /><span className="small">{x.content}</span></span>
+                      <span>
+                        <strong>{x.name}</strong>{" "}
+                        {Object.keys(x.current?.contents ?? {}).map((l) => <span key={l} className="tag">{l}</span>)}
+                        <br /><span className="small">{x.content}</span>
+                      </span>
                     </label>
                   ))}
                 </fieldset>

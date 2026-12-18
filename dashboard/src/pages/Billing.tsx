@@ -21,11 +21,15 @@ export function BillingPage() {
             {/* period_end is exclusive: show the last day of the period */}
             <Stat label={t("billing.period")} value={`${day(u.period_start)} – ${day(new Date(Date.parse(u.period_end) - 1).toISOString())}`} />
             <Stat label={t("billing.total")} value={formatMoney(u.total, lang)} />
+            {u.messages_used != null && (
+              <Stat label={t("billing.messagesUsed")}
+                value={`${formatNumber(u.messages_used, lang)} / ${u.messages_limit != null ? formatNumber(u.messages_limit, lang) : "∞"}`} />
+            )}
           </div>
           <Card>
             <table className="table">
               <thead>
-                <tr><th>{t("billing.usageType")}</th><th className="num">{t("billing.quantity")}</th><th className="num">{t("billing.included")}</th><th className="num">{t("billing.amount")}</th></tr>
+                <tr><th>{t("billing.usageType")}</th><th className="num">{t("billing.quantity")}</th><th className="num">{t("billing.included")}</th><th>{t("billing.components")}</th><th className="num">{t("billing.amount")}</th></tr>
               </thead>
               <tbody>
                 {u.lines.map((l) => (
@@ -33,6 +37,11 @@ export function BillingPage() {
                     <td className="mono">{l.usage_type}</td>
                     <td className="num">{formatNumber(l.quantity, lang)} {l.unit}</td>
                     <td className="num">{formatNumber(l.included, lang)}</td>
+                    <td className="small muted">
+                      {Object.entries(l.components ?? {}).map(([k, v]) => (
+                        <div key={k}><code>{k}</code>: {formatMoney({ amount_minor: v, currency: l.amount.currency }, lang)}</div>
+                      ))}
+                    </td>
                     <td className="num">{formatMoney(l.amount, lang)}</td>
                   </tr>
                 ))}
