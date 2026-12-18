@@ -20,6 +20,10 @@
         </dependency>
         <dependency>
             <groupId>uz.engageflow</groupId>
+            <artifactId>platform</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uz.engageflow</groupId>
             <artifactId>migrations</artifactId>
         </dependency>
         <dependency>
