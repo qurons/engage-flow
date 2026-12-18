@@ -1,0 +1,32 @@
+spring:
+  datasource:
+    url: ${ENGAGEFLOW_TEST_DB_URL:jdbc:postgresql://localhost:5432/engageflow_test}
+    username: ${ENGAGEFLOW_DB_USER:engageflow}
+    password: ${ENGAGEFLOW_DB_PASSWORD:engageflow}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 0
+
+engageflow:
+  worker:
+    jobs:
+      enabled: false
+  outbox:
+    max-attempts: 2
+  messaging:
+    default-provider:
+      sms: sandbox_sms
+      telegram: telegram_bot
+    retry:
+      base: PT0S
+      cap: PT0S
+      max-attempts: 2
+    processing-lease: PT5M
+    receipt-timeout: PT72H
+  channels:
+    sandbox-sms:
+      enabled: true
+      webhook-secret: test-hook-secret

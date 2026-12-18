@@ -16,7 +16,8 @@ public enum Permission {
     CUSTOMERS_READ("customers:read"),
     CUSTOMERS_WRITE("customers:write"),
     CONSENT_WRITE("consent:write"),
-    EVENTS_WRITE("events:write");
+    EVENTS_WRITE("events:write"),
+    MESSAGES_READ("messages:read");
 
     private final String scope;
 

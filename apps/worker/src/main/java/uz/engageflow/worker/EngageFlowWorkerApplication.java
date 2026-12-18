@@ -5,7 +5,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * Worker process. Phase 2 adds the outbox publisher and channel dispatch here; it scales
+ * Worker process: outbox publisher, message dispatch, sweeps and receipt matching
+ * ({@code jobs.DeliveryJobs}). It scales
  * independently of the API and only talks HTTP for actuator health/metrics.
  */
 @SpringBootApplication(scanBasePackages = "uz.engageflow")

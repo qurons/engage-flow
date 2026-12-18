@@ -19,13 +19,26 @@ exit-gate tests green in CI.
 - Audit log writes for security-sensitive actions; paginated `GET /v1/audit-logs`.
 - Exit gate: cross-tenant negative tests for every resource; revoked key rejected.
 
-## Step 3 — Events and messaging core (roadmap phase 2)
+## Step 3 — Events and messaging core (roadmap phase 2)  ✅
 - `POST /v1/events` with Idempotency-Key, 202 after durable acceptance, occurred/received times.
-- Transactional outbox + worker publisher (DB queue first; broker per ADR when volume justifies).
-- Message state machine (SRS section 4), attempts, retry classification with backoff + jitter, DLQ.
-- `ChannelProvider` adapters: SMS (first provider TBD, sandbox/mock until contract) and Telegram Bot API.
-- Receipt webhooks, idempotent state updates, `DELIVERY_UNKNOWN` on timeouts.
-- Exit gate: duplicate event/send, webhook replay and provider-timeout scenarios pass.
+  Same key + same body replays the stored response (`Idempotent-Replayed: true`); same key +
+  different body is `IDEMPOTENCY_CONFLICT`; a repeated client `event_id` is deduplicated.
+- Transactional outbox (`OutboxWriter`, mandatory transaction) + worker `OutboxProcessor`
+  (SKIP LOCKED, backoff, dead-letter + replay). DB queue first; broker per ADR when volume justifies.
+- Message state machine (SRS section 4) in `MessageStatus`; every transition is a compare-and-set,
+  appended to `message_status_history` and emitted as `message.status_changed`.
+- Dispatch: claim (PROCESSING + attempt row) -> provider call outside any transaction -> record.
+  Retry only RETRYABLE outcomes, exponential backoff with full jitter, max attempts; timeouts and
+  crashed sends go to `DELIVERY_UNKNOWN`, never back to the queue. Consent re-checked at dispatch.
+- `ChannelProvider` adapters: `sandbox_sms` (scripted outcomes until the SMS contract is chosen) and
+  `telegram_bot` (Bot API sendMessage; delivery confirmed on submit).
+- Receipt webhooks at `/webhooks/providers/{provider}` (adapter-verified signature), deduplicated per
+  receipt, applied only when the state model allows; early receipts are matched later.
+- `GET /v1/messages/{id}` (scope `messages:read`) with status history; recipient never returned.
+- Exit gate: `MessagingFlowIT` (worker) and `EventsIT` (api) cover duplicate event/send, webhook
+  replay, provider timeout, retry exhaustion, consent revoked at dispatch and worker crash.
+- Follow-ups: real SMS adapter once the provider is chosen, per-tenant/provider rate limits,
+  reconciliation job for `DELIVERY_UNKNOWN`, Telegram 403 -> suppression, message usage events.
 
 ## Step 4 — Campaigns, billing, dashboard (roadmap phase 3)
 - Templates with versions, locales and safe interpolation.

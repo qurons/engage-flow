@@ -49,3 +49,7 @@ engageflow:
       # Dashboard sign-in: OIDC provider issuer (e.g. Keycloak realm URL). Empty = API keys only.
       issuer-uri: ${ENGAGEFLOW_OIDC_ISSUER:}
       audience: ${ENGAGEFLOW_OIDC_AUDIENCE:}
+  channels:
+    sandbox-sms:
+      # Secret for X-Sandbox-Signature on /webhooks/providers/sandbox_sms. Empty = all receipts rejected.
+      webhook-secret: ${ENGAGEFLOW_SANDBOX_SMS_WEBHOOK_SECRET:}
