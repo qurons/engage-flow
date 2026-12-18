@@ -19,6 +19,7 @@
 
     <modules>
         <module>modules/shared-kernel</module>
+        <module>modules/platform</module>
         <module>infra/migrations</module>
         <module>apps/api</module>
         <module>apps/worker</module>
@@ -27,6 +28,7 @@
     <properties>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <libphonenumber.version>9.0.46</libphonenumber.version>
     </properties>
 
     <dependencyManagement>
@@ -34,6 +36,11 @@
             <dependency>
                 <groupId>uz.engageflow</groupId>
                 <artifactId>shared-kernel</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uz.engageflow</groupId>
+                <artifactId>platform</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

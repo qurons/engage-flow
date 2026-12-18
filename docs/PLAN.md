@@ -11,12 +11,12 @@ exit-gate tests green in CI.
 - docker compose (Postgres, Redis), Dockerfile, GitHub Actions CI.
 - Exit gate: schema guarantees tested (tenant-consistent FKs, dedup keys, append-only tables).
 
-## Step 2 — Core platform (roadmap phase 1)
-- Sign-in flow for the dashboard (OIDC-ready; dev login for local), organizations, invites, roles.
+## Step 2 — Core platform (roadmap phase 1)  ✅ (PR feature/core-platform)
+- Dashboard sign-in via OIDC JWT (provider TBD), organizations, invites, roles.
 - Permission matrix enforced in services (not only UI); tenant context from principal/API key.
 - API keys: create (shown once), SHA-256 hash, scopes, expiry, revoke, last-used.
 - Customers API (`POST/GET/PATCH /v1/customers`), consent API (append-only), suppression.
-- Audit log writes for security-sensitive actions; export endpoint.
+- Audit log writes for security-sensitive actions; paginated `GET /v1/audit-logs`.
 - Exit gate: cross-tenant negative tests for every resource; revoked key rejected.
 
 ## Step 3 — Events and messaging core (roadmap phase 2)
