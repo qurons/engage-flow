@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: engageflow-worker
+  datasource:
+    url: ${ENGAGEFLOW_DB_URL:jdbc:postgresql://localhost:5432/engageflow}
+    username: ${ENGAGEFLOW_DB_USER:engageflow}
+    password: ${ENGAGEFLOW_DB_PASSWORD:engageflow}
+    hikari:
+      maximum-pool-size: ${ENGAGEFLOW_DB_POOL:5}
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

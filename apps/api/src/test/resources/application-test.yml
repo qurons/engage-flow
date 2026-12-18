@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${ENGAGEFLOW_TEST_DB_URL:jdbc:postgresql://localhost:5432/engageflow_test}
+    username: ${ENGAGEFLOW_DB_USER:engageflow}
+    password: ${ENGAGEFLOW_DB_PASSWORD:engageflow}
