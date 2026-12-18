@@ -89,7 +89,8 @@ public class AuditService {
                         rs.getString("target_type"),
                         rs.getObject("target_id", UUID.class),
                         rs.getString("request_id"),
-                        rs.getString("metadata"),
+                        json.readValue(rs.getString("metadata"), new tools.jackson.core.type.TypeReference<Map<String, Object>>() {
+                        }),
                         rs.getObject("created_at", OffsetDateTime.class).toInstant()))
                 .list();
         return Page.of(rows, limit, AuditEntry::id);
