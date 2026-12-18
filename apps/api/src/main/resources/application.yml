@@ -49,3 +49,12 @@ engageflow:
       # Dashboard sign-in: OIDC provider issuer (e.g. Keycloak realm URL). Empty = API keys only.
       issuer-uri: ${ENGAGEFLOW_OIDC_ISSUER:}
       audience: ${ENGAGEFLOW_OIDC_AUDIENCE:}
+  webhooks:
+    # AES-256 key (base64, 32 bytes) for webhook signing secrets at rest. Must match the worker's.
+    encryption-key: ${ENGAGEFLOW_WEBHOOK_ENCRYPTION_KEY:}
+    # Local development only: allow http and private/loopback webhook targets.
+    allow-private-targets: ${ENGAGEFLOW_WEBHOOK_ALLOW_PRIVATE:false}
+  channels:
+    sandbox-sms:
+      # Secret for X-Sandbox-Signature on /webhooks/providers/sandbox_sms. Empty = all receipts rejected.
+      webhook-secret: ${ENGAGEFLOW_SANDBOX_SMS_WEBHOOK_SECRET:}

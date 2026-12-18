@@ -23,7 +23,17 @@ class RoleTest {
 
     @Test
     void readOnlyCannotWrite() {
-        assertThat(Role.READ_ONLY.permissions()).containsExactly(Permission.CUSTOMERS_READ);
+        assertThat(Role.READ_ONLY.permissions()).contains(Permission.CUSTOMERS_READ)
+                .allSatisfy(p -> assertThat(p.name()).endsWith("_READ"));
+    }
+
+    @Test
+    void onlyAuthorizedRolesCanLaunchCampaigns() {
+        assertThat(Role.MARKETER.permissions()).contains(Permission.CAMPAIGNS_LAUNCH);
+        assertThat(Role.DEVELOPER.permissions()).doesNotContain(Permission.CAMPAIGNS_LAUNCH);
+        assertThat(Role.ANALYST.permissions()).doesNotContain(Permission.CAMPAIGNS_LAUNCH, Permission.CAMPAIGNS_WRITE);
+        // Launch is a human decision: API keys can never hold it.
+        assertThat(Permission.CAMPAIGNS_LAUNCH.scope()).isEmpty();
     }
 
     @Test

@@ -16,7 +16,17 @@ public enum Permission {
     CUSTOMERS_READ("customers:read"),
     CUSTOMERS_WRITE("customers:write"),
     CONSENT_WRITE("consent:write"),
-    EVENTS_WRITE("events:write");
+    EVENTS_WRITE("events:write"),
+    MESSAGES_READ("messages:read"),
+    TEMPLATES_READ("templates:read"),
+    TEMPLATES_WRITE("templates:write"),
+    SEGMENTS_READ("segments:read"),
+    SEGMENTS_WRITE("segments:write"),
+    CAMPAIGNS_READ("campaigns:read"),
+    CAMPAIGNS_WRITE("campaigns:write"),
+    CAMPAIGNS_LAUNCH(null),
+    BILLING_READ("usage:read"),
+    WEBHOOKS_MANAGE("webhooks:manage");
 
     private final String scope;
 

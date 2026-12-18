@@ -57,6 +57,11 @@ curl -i localhost:8080/actuator/health
   `modules/platform/.../access/Role.java`). Controllers take a `TenantPrincipal` argument; services
   call `principal.require(Permission.X)` and scope every query by its tenant.
 
+Worker / messaging settings: `ENGAGEFLOW_TELEGRAM_BOT_TOKEN` (platform bot),
+`ENGAGEFLOW_DEFAULT_SMS_PROVIDER` (default `sandbox_sms`), `ENGAGEFLOW_SANDBOX_SMS_WEBHOOK_SECRET`
+(API, verifies sandbox receipts), and `ENGAGEFLOW_SECRETS_<REF>` for secrets that
+`provider_accounts.secret_ref` points to. Run the worker with `mvn -pl apps/worker -am spring-boot:run`.
+
 Configuration is environment-driven: `ENGAGEFLOW_DB_URL`, `ENGAGEFLOW_DB_USER`,
 `ENGAGEFLOW_DB_PASSWORD`, `ENGAGEFLOW_TEST_DB_URL`, `PORT`.
 

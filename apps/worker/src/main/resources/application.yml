@@ -9,6 +9,8 @@ spring:
       maximum-pool-size: ${ENGAGEFLOW_DB_POOL:5}
   lifecycle:
     timeout-per-shutdown-phase: 30s
+  jackson:
+    property-naming-strategy: SNAKE_CASE
 
 server:
   port: ${PORT:8081}
@@ -23,3 +25,37 @@ management:
     health:
       probes:
         enabled: true
+
+engageflow:
+  worker:
+    batch-size: ${ENGAGEFLOW_WORKER_BATCH:100}
+    outbox-interval: PT1S
+    dispatch-interval: PT1S
+    sweep-interval: PT30S
+  outbox:
+    max-attempts: 10
+  messaging:
+    # Used when a tenant has no row in provider_accounts for the channel.
+    default-provider:
+      sms: ${ENGAGEFLOW_DEFAULT_SMS_PROVIDER:sandbox_sms}
+      telegram: ${ENGAGEFLOW_DEFAULT_TELEGRAM_PROVIDER:telegram_bot}
+    retry:
+      base: PT30S
+      cap: PT1H
+      max-attempts: 5
+    processing-lease: PT5M
+    receipt-timeout: PT72H
+  channels:
+    sandbox-sms:
+      enabled: ${ENGAGEFLOW_SANDBOX_SMS_ENABLED:true}
+    telegram:
+      api-base-url: https://api.telegram.org
+      # Platform bot token (tenant accounts use provider_accounts.secret_ref -> engageflow.secrets.<ref>).
+      bot-token: ${ENGAGEFLOW_TELEGRAM_BOT_TOKEN:}
+  webhooks:
+    encryption-key: ${ENGAGEFLOW_WEBHOOK_ENCRYPTION_KEY:}
+    allow-private-targets: ${ENGAGEFLOW_WEBHOOK_ALLOW_PRIVATE:false}
+    dispatcher:
+      enabled: ${ENGAGEFLOW_WEBHOOK_DISPATCHER_ENABLED:true}
+      batch-size: 50
+      interval-ms: 1000
