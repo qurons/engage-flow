@@ -48,6 +48,34 @@ exit-gate tests green in CI.
 - React + TS dashboard: Overview, Customers, Campaigns, Templates, Channels, Developers, Billing.
 - Exit gate: end-to-end pilot workflow and billing reconciliation.
 
+### Step 4 backend: what is built (migrations V400–V403, `modules/platform` packages
+`template`, `audience`, `campaign`, `billing`, `webhook`)
+- Templates: immutable versions, locale map with fallback, logic-free `{{ attributes.x | default: "…" }}`
+  placeholders (`customer.*`, `attributes.*` only), SMS segment counting (GSM-7 / UCS-2).
+- Segments: JSON rule tree (`all`/`any`, attributes, tags, locale, created_at, events within N days)
+  compiled to parameterized SQL; nothing user-supplied reaches SQL text.
+- Campaigns: draft → preview (matched / no address / suppressed / no consent / recipients, masked samples,
+  cost estimate, quota check) → launch with `Idempotency-Key` (immutable audience snapshot in
+  `campaign_audiences` + `campaign_recipients`, template version pinned, quota checked under a lock) →
+  `campaign.launched` outbox event. Scheduled campaigns can be cancelled (`campaign.cancelled` event).
+  Launch needs `CAMPAIGNS_LAUNCH` (owner, admin, marketer; never an API key).
+- Billing: `pilot` plan (placeholder prices), lazily created monthly subscription, append-only
+  `usage_ledger` split into provider_cost / platform_fee / credit, idempotent per source reference,
+  `messages_per_month` (billed + reserved by launched audiences) and `recipients_per_campaign` limits.
+- Webhooks: endpoints with event filters, AES-GCM encrypted secrets, Standard Webhooks signatures
+  (`webhook-id`, `webhook-timestamp`, `webhook-signature`), rotation with 24h overlap, SSRF guard,
+  SKIP LOCKED dispatcher in the worker with backoff + jitter (10 attempts), attempt history, replay.
+
+### Contract for messaging (step 3)
+- Consume outbox `campaign.launched` (`execution_id`, `template_version_id`, `dispatch_at`, …); page
+  recipients with `CampaignService.recipients(...)`; render with `TemplateService.versionById` +
+  `Template.Version.bodyFor(locale)` + `TemplateText`; re-check `ConsentService.evaluate` per message.
+- Skip executions whose campaign is `cancelled`; set the campaign `completed` when all messages are final.
+- Bill each accepted message once: `BillingService.record(tenant, new Usage("sms.segment", segments,
+  <message id>, campaignId, acceptedAt))`.
+- Emit customer webhooks with `WebhookService.publish(tenant, "message.delivered" | …, data)`.
+- Not built yet: approval workflow (launch is the authorization step), Redis rate limits, invoices.
+
 ## Open questions (from TZ section 9)
 First SMS provider and sender ID rules, Telegram bot onboarding model, payment provider,
 hosting region and data residency. Adapters stay provider-agnostic until these are decided.

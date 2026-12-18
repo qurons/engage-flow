@@ -3,3 +3,8 @@ spring:
     url: ${ENGAGEFLOW_TEST_DB_URL:jdbc:postgresql://localhost:5432/engageflow_test}
     username: ${ENGAGEFLOW_DB_USER:engageflow}
     password: ${ENGAGEFLOW_DB_PASSWORD:engageflow}
+
+engageflow:
+  webhooks:
+    encryption-key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+    allow-private-targets: true

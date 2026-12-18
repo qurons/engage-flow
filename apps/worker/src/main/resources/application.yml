@@ -52,3 +52,10 @@ engageflow:
       api-base-url: https://api.telegram.org
       # Platform bot token (tenant accounts use provider_accounts.secret_ref -> engageflow.secrets.<ref>).
       bot-token: ${ENGAGEFLOW_TELEGRAM_BOT_TOKEN:}
+  webhooks:
+    encryption-key: ${ENGAGEFLOW_WEBHOOK_ENCRYPTION_KEY:}
+    allow-private-targets: ${ENGAGEFLOW_WEBHOOK_ALLOW_PRIVATE:false}
+    dispatcher:
+      enabled: ${ENGAGEFLOW_WEBHOOK_DISPATCHER_ENABLED:true}
+      batch-size: 50
+      interval-ms: 1000
