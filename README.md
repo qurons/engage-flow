@@ -32,7 +32,9 @@ docker compose -f infra/docker/compose.yaml up -d
 # 2. Build and run all tests (unit + integration; integration tests use engageflow_test)
 mvn verify
 
-# 3. Run the API on :8080 (applies migrations)
+# 3. Run the API on :8080 (applies migrations), trusting the local Keycloak for dashboard sign-in
+ENGAGEFLOW_OIDC_ISSUER=http://localhost:8180/realms/engageflow \
+ENGAGEFLOW_OIDC_AUDIENCE=engageflow-api \
 mvn -pl apps/api -am spring-boot:run
 curl -i localhost:8080/actuator/health
 ```
@@ -46,6 +48,11 @@ curl -i localhost:8080/actuator/health
   `ENGAGEFLOW_OIDC_ISSUER` (optional `ENGAGEFLOW_OIDC_AUDIENCE`), plus `X-Organization-Id: org_…`
   for tenant-scoped calls. The header only selects one of the user's own organizations.
   Without an issuer the API runs in API-key-only mode.
+- The chosen provider is **Keycloak, self-hosted** (keeps identity data on our own infrastructure).
+  Locally, compose starts it on :8180 with realm `engageflow`, public PKCE client
+  `engageflow-dashboard` (redirects to `http://localhost:5173`) and dev user
+  `owner@example.test` / `dev-only-password`. Admin console: http://localhost:8180 (admin/admin).
+  These credentials are for local development only.
 - Roles: owner, admin, developer, marketer, analyst, read_only (matrix in
   `modules/platform/.../access/Role.java`). Controllers take a `TenantPrincipal` argument; services
   call `principal.require(Permission.X)` and scope every query by its tenant.
